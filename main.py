@@ -7,9 +7,27 @@ from microdot import Microdot, send_file, Request, redirect
 from network import WLAN
 from inky_helper import network_connect
 from WIFI_CONFIG import SSID, PSK
+import jpegdec
+from picographics import PicoGraphics, DISPLAY_INKY_FRAME_7 as DISPLAY  # 7.3"
+
 
 app = Microdot()
 Request.max_content_length = 1024 * 1024  # 1MB (change as needed)
+
+
+def display_image(filename):
+    graphics = PicoGraphics(DISPLAY)
+    WIDTH, HEIGHT = graphics.get_bounds()
+    jpeg = jpegdec.JPEG(graphics)
+    gc.collect()
+
+    graphics.set_pen(1)
+    graphics.clear()
+
+    jpeg.open_file(filename)
+    jpeg.decode()
+
+    graphics.update()
 
 
 @app.route("/")
@@ -65,12 +83,14 @@ async def upload(request):
                     return "Could not find file data", 400
                 if boundary in line:
                     break
+            gc.collect()
 
             # Skip headers until we find blank line
             while True:
                 line = await request.stream.readline()
                 if not line or line.strip() == b"":
                     break
+            gc.collect()
 
             # Now we're at the file content
             buffer = b""  # Buffer to handle boundary split across chunks
@@ -108,6 +128,9 @@ async def upload(request):
                     print(f"Progress: {total_written} bytes written")
 
             f.flush()
+
+            gc.collect()
+            
             print(f"Completed writing {total_written} bytes")
 
         # If we got here without errors, the upload was successful
@@ -128,6 +151,9 @@ async def upload(request):
 
         gc.collect()  # Clean up memory
         print("=== Upload completed successfully ===")
+        
+        display_image(final_path)
+
         return redirect("/")
 
     except Exception as e:
@@ -159,32 +185,32 @@ uos.mount(sd, "/sd")
 gc.collect()
 
 # Diagnostic information for SD card
-print("=== SD Card Diagnostic Info ===")
-try:
-    stats = os.statvfs("/sd")
-    block_size = stats[0]
-    total_blocks = stats[2]
-    free_blocks = stats[3]
+# print("=== SD Card Diagnostic Info ===")
+# try:
+#     stats = os.statvfs("/sd")
+#     block_size = stats[0]
+#     total_blocks = stats[2]
+#     free_blocks = stats[3]
 
-    total_size = block_size * total_blocks
-    free_size = block_size * free_blocks
+#     total_size = block_size * total_blocks
+#     free_size = block_size * free_blocks
 
-    print(f"Total SD card space: {total_size / 1024 / 1024:.2f} MB")
-    print(f"Free SD card space: {free_size / 1024 / 1024:.2f} MB")
+#     print(f"Total SD card space: {total_size / 1024 / 1024:.2f} MB")
+#     print(f"Free SD card space: {free_size / 1024 / 1024:.2f} MB")
 
-    # Check if we can list the root directory
-    print("\nSD Card root directory contents:")
-    print(os.listdir("/sd"))
+#     # Check if we can list the root directory
+#     print("\nSD Card root directory contents:")
+#     print(os.listdir("/sd"))
 
-    # Check if pics directory exists and is accessible
-    try:
-        print("\nPics directory contents:")
-        print(os.listdir("/sd/pics"))
-    except OSError as e:
-        print("Pics directory not found or not accessible:", str(e))
+#     # Check if pics directory exists and is accessible
+#     try:
+#         print("\nPics directory contents:")
+#         print(os.listdir("/sd/pics"))
+#     except OSError as e:
+#         print("Pics directory not found or not accessible:", str(e))
 
-except OSError as e:
-    print("Error accessing SD card:", str(e))
-print("============================")
+# except OSError as e:
+#     print("Error accessing SD card:", str(e))
+# print("============================")
 
 app.run()
