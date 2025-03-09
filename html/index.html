@@ -1,14 +1,20 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <title>PhotoFrame</title>
 </head>
+
 <body>
-<form method="post" enctype="multipart/form-data" action="/upload">
-    <label>Upload:</label><input type="file" name="photo"></input>
-    <button type="submit" value="Upload" name="submit">Send</button>
-</form>
-<div><p>Current photo: </p><img src="/static/photo.jpg"></div>
+    <form method="post" enctype="multipart/form-data" action="/upload">
+        <label>Upload:</label>
+        <input type="file" name="file" accept="image/jpeg">
+        <button type="submit">Upload</button>
+    </form>
+    <div>
+        <p>Current photo: </p><img src="/static/photo.jpg">
+    </div>
 </body>
+
 </html>

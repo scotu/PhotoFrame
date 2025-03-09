@@ -11,65 +11,135 @@ from WIFI_CONFIG import SSID, PSK
 app = Microdot()
 Request.max_content_length = 1024 * 1024  # 1MB (change as needed)
 
-print('s')
 
-@app.route('/')
+@app.route("/")
 async def index(request):
-    path = f'/html/index.html'
+    path = f"/html/index.html"
     return send_file(path)
 
-# @app.route('/photo.jpg')
-# async def photo(request):
-#     path = f'/sd/pics/photo.jpg'
-#     return send_file(path)
 
-
-@app.route('/static/<path:path>')
+@app.route("/static/<path:path>")
 async def static(request, path):
-   if '..' in path:
-       # directory traversal is not allowed
-       return 'Not found', 404
-   return send_file('/sd/pics/' + path)
-    
-@app.post('/upload')
+    if ".." in path:
+        # directory traversal is not allowed
+        return "Not found", 404
+    return send_file("/sd/pics/" + path)
+
+
+@app.post("/upload")
 async def upload(request):
-    # obtain the filename and size from request headers
-    # filename = request.headers['Content-Disposition'].split('filename=')[1].strip('"')
-    size = int(request.headers['Content-Length'])
+    print("=== Starting file upload ===")
 
-    # sanitize the filename
-    # filename = filename.replace('/', '_')
-    # ext = filename.split('.')[-1]
+    # Get the Content-Type header to extract boundary
+    content_type = request.headers.get("Content-Type", "")
+    if not content_type.startswith("multipart/form-data"):
+        return "Invalid content type", 400
 
-    # write the file to the files directory in 1K chunks
+    # Extract boundary from Content-Type header
     try:
-        os.mkdir('/sd/pics')
-        print('created pics dir')
+        boundary = content_type.split("boundary=")[1].encode()
+    except:
+        return "Could not find form boundary", 400
+
+    print(f"Form boundary: {boundary}")
+
+    # ensure the pics directory exists
+    try:
+        os.mkdir("/sd/pics")
+        print("Created pics directory")
     except OSError:
-        print('pics dir exists')
-        os.remove('/sd/pics/photo.jpg')
-        print('removed photo.jpg')
-    with open('/sd/pics/photo.jpg', 'wb') as f:
-        while size > 0:
-            chunk = await request.stream.read(min(size, 1024))
-            # if not chunk:
-            #     break
-            f.write(chunk)
-            size -= len(chunk)
+        print("Pics directory already exists")
 
-        # f.flush()
+    temp_path = "/sd/pics/temp.jpg"
+    final_path = "/sd/pics/photo.jpg"
 
-    print('Successfully saved file: ' )#+ filename)
-    return redirect('/')
+    try:
+        # Write to a temporary file first
+        print(f"Writing to temporary file: {temp_path}")
+        total_written = 0
+        with open(temp_path, "wb") as f:
+            # Skip until we find the file part boundary
+            while True:
+                line = await request.stream.readline()
+                if not line:
+                    return "Could not find file data", 400
+                if boundary in line:
+                    break
 
+            # Skip headers until we find blank line
+            while True:
+                line = await request.stream.readline()
+                if not line or line.strip() == b"":
+                    break
 
-#a, b, c, d, e, f, g, h, i, l = uos.statvfs('/')
-#tot_space = a*c
-#free_space = b*d
-#used_space = tot_space-free_space
-#print("TOT (kbytes): "+str(tot_space/1024))
-#print("FREE (kbytes): "+str(free_space/1024))
-#print("USED (kbytes): "+str(used_space/1024))
+            # Now we're at the file content
+            buffer = b""  # Buffer to handle boundary split across chunks
+            while True:
+                chunk = await request.stream.read(1024)  # Read 1KB at a time
+                if not chunk:
+                    break
+
+                # Add chunk to our buffer
+                buffer += chunk
+
+                # Look for boundary in combined buffer
+                boundary_pos = buffer.find(boundary)
+                if boundary_pos != -1:
+                    # Write only up to the boundary, excluding \r\n--
+                    if (
+                        boundary_pos >= 4
+                    ):  # Make sure we have enough bytes before boundary
+                        bytes_written = f.write(buffer[: boundary_pos - 4])
+                        total_written += bytes_written
+                    break
+                else:
+                    # Write everything except the last boundary-length bytes
+                    # (in case the boundary is split across chunks)
+                    safe_length = max(
+                        0, len(buffer) - len(boundary) - 4
+                    )  # -4 for potential \r\n--
+                    if safe_length > 0:
+                        bytes_written = f.write(buffer[:safe_length])
+                        total_written += bytes_written
+                        # Keep the remainder in our buffer
+                        buffer = buffer[safe_length:]
+
+                if total_written % 10240 == 0:  # Log every 10KB
+                    print(f"Progress: {total_written} bytes written")
+
+            f.flush()
+            print(f"Completed writing {total_written} bytes")
+
+        # If we got here without errors, the upload was successful
+        print("Upload successful, replacing old file")
+        # Now we can safely remove the old file and rename the new one
+        try:
+            os.remove(final_path)
+            print("Removed old file")
+        except OSError:
+            print("No old file to remove")
+
+        os.rename(temp_path, final_path)
+        print("Renamed temporary file to final file")
+
+        # Verify the final file
+        final_size = os.stat(final_path)[6]  # Get file size
+        print(f"Final file size: {final_size} bytes")
+
+        gc.collect()  # Clean up memory
+        print("=== Upload completed successfully ===")
+        return redirect("/")
+
+    except Exception as e:
+        print(f"Error during upload: {str(e)}")
+        # Clean up the temporary file if something went wrong
+        try:
+            os.remove(temp_path)
+            print("Cleaned up temporary file after error")
+        except OSError:
+            print("No temporary file to clean up")
+        gc.collect()
+        return "Upload failed: " + str(e), 500
 
 
 network_connect(SSID, PSK)
@@ -78,10 +148,43 @@ print(WLAN().ifconfig())
 
 
 # prep to save to sdcard
-sd_spi = machine.SPI(0, sck=machine.Pin(18, machine.Pin.OUT), mosi=machine.Pin(19, machine.Pin.OUT), miso=machine.Pin(16, machine.Pin.OUT))
+sd_spi = machine.SPI(
+    0,
+    sck=machine.Pin(18, machine.Pin.OUT),
+    mosi=machine.Pin(19, machine.Pin.OUT),
+    miso=machine.Pin(16, machine.Pin.OUT),
+)
 sd = sdcard.SDCard(sd_spi, machine.Pin(22))
 uos.mount(sd, "/sd")
 gc.collect()
 
+# Diagnostic information for SD card
+print("=== SD Card Diagnostic Info ===")
+try:
+    stats = os.statvfs("/sd")
+    block_size = stats[0]
+    total_blocks = stats[2]
+    free_blocks = stats[3]
 
-app.run(debug=True)
+    total_size = block_size * total_blocks
+    free_size = block_size * free_blocks
+
+    print(f"Total SD card space: {total_size / 1024 / 1024:.2f} MB")
+    print(f"Free SD card space: {free_size / 1024 / 1024:.2f} MB")
+
+    # Check if we can list the root directory
+    print("\nSD Card root directory contents:")
+    print(os.listdir("/sd"))
+
+    # Check if pics directory exists and is accessible
+    try:
+        print("\nPics directory contents:")
+        print(os.listdir("/sd/pics"))
+    except OSError as e:
+        print("Pics directory not found or not accessible:", str(e))
+
+except OSError as e:
+    print("Error accessing SD card:", str(e))
+print("============================")
+
+app.run()
