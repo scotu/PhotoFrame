@@ -15,18 +15,19 @@ WIFI_SSID = 'your_wifi_ssid'
 WIFI_PASSWORD = 'your_wifi_password'
 ```
 
-Run main.py to start the webapp.
+Change the value of COUNTRY to your 2 letter country code in WIFI_CONFIG.py (TODO: configure all of this with a file on the sd card?)
+
+Running main.py will start the webapp.
 
 ## Current status
 
 - webserver initiates serving an index showing the current photo
 - upload endpoint lets you upload a photo, and it displays the photo on the inkyframe after upload. 
-    - some picture (even jpg) don't work still: 
+- the upload page re-encodes the photo in the browser before sending it: it is scaled and center-cropped to the display's 800x480 and saved as a baseline (non-progressive) JPEG. jpegdec can't decode progressive JPEGs (cfr: https://github.com/pimoroni/pimoroni-pico/blob/main/micropython/modules/picographics/README.md#jpeg-files), and full-size phone photos exceed the 1MB upload limit. Uploads without JavaScript skip this step.
 
 ## Next
 
-- figure out why some jpg don't work. 1 thing to try: remove progressive jpeg from file cfr: https://github.com/pimoroni/pimoroni-pico/blob/main/micropython/modules/picographics/README.md#jpeg-files
 - update the display in the background, so we can respond from the webserver, even though the screen refresh takes a while
 - add png support? maybe later, most usages would be for jpg
-- process image in js before upload (resize, optimize for eink...)
+- optimize the image for eink in js before upload (dithering to the 7-color palette...)
 - support multiple photos

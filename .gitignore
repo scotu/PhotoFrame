@@ -324,3 +324,7 @@ cython_debug/
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
 
+
+### Project secrets
+# Wi-Fi credentials (see README for the expected variables)
+secrets.py

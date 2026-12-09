@@ -7,14 +7,91 @@
 </head>
 
 <body>
-    <form method="post" enctype="multipart/form-data" action="/upload">
+    <form method="post" enctype="multipart/form-data" action="/upload" id="uploadForm">
         <label>Upload:</label>
-        <input type="file" name="file" accept="image/jpeg">
+        <input type="file" name="file" accept="image/jpeg" id="fileInput">
         <button type="submit">Upload</button>
     </form>
     <div>
         <p>Current photo: </p><img src="/static/photo.jpg">
     </div>
+
+    <script>
+        document.getElementById('uploadForm').addEventListener('submit', async function (e) {
+            e.preventDefault();
+
+            const fileInput = document.getElementById('fileInput');
+            const file = fileInput.files[0];
+
+            if (!file) return;
+
+            // Inky Frame 7.3" resolution. jpegdec draws at 1:1 from the top-left
+            // and the server rejects bodies over 1MB, so scale and center-crop here.
+            const DISPLAY_WIDTH = 800;
+            const DISPLAY_HEIGHT = 480;
+
+            const img = new Image();
+            const objectUrl = URL.createObjectURL(file);
+            try {
+                await new Promise((resolve, reject) => {
+                    img.onload = resolve;
+                    img.onerror = reject;
+                    img.src = objectUrl;
+                });
+            } catch (error) {
+                alert('Could not read this image');
+                return;
+            } finally {
+                URL.revokeObjectURL(objectUrl);
+            }
+
+            const canvas = document.createElement('canvas');
+            canvas.width = DISPLAY_WIDTH;
+            canvas.height = DISPLAY_HEIGHT;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT);
+
+            // "cover": fill the display, cropping the overflowing side evenly
+            const scale = Math.max(DISPLAY_WIDTH / img.naturalWidth, DISPLAY_HEIGHT / img.naturalHeight);
+            const drawWidth = img.naturalWidth * scale;
+            const drawHeight = img.naturalHeight * scale;
+            ctx.drawImage(img, (DISPLAY_WIDTH - drawWidth) / 2, (DISPLAY_HEIGHT - drawHeight) / 2, drawWidth, drawHeight);
+
+            // Browsers encode canvas JPEGs as baseline, which jpegdec requires
+            const blob = await new Promise(resolve => {
+                canvas.toBlob(resolve, 'image/jpeg', 0.9);
+            });
+
+            // Create a new File object from the blob
+            const processedFile = new File([blob], file.name, {
+                type: 'image/jpeg',
+                lastModified: file.lastModified
+            });
+
+            // Create a new FormData object
+            const formData = new FormData();
+            formData.append('file', processedFile);
+
+            // Send the processed file to the server
+            try {
+                const response = await fetch('/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (response.ok) {
+                    // Refresh the page to show the new image
+                    window.location.reload();
+                } else {
+                    alert('Upload failed');
+                }
+            } catch (error) {
+                console.error('Upload error:', error);
+                alert('Upload failed');
+            }
+        });
+    </script>
 </body>
 
 </html>
