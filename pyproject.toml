@@ -1,0 +1,6 @@
+[project]
+name = "photoframe"
+version = "0.1.0"
+description = "for Pimoroni InkyFrame displays"
+requires-python = ">=3.10"
+dependencies = []
