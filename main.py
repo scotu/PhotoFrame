@@ -10,30 +10,73 @@ from WIFI_CONFIG import SSID, PSK
 import jpegdec
 from picographics import PicoGraphics, DISPLAY_INKY_FRAME_7 as DISPLAY  # 7.3"
 
+try:
+    import pngdec  # in Pimoroni firmware since mid-2023; lets the browser do the dithering
+except ImportError:
+    pngdec = None
+
 
 app = Microdot()
 Request.max_content_length = 1024 * 1024  # 1MB (change as needed)
 
 
+PICS_DIR = "/sd/pics"
+PHOTO_PATHS = (PICS_DIR + "/photo.png", PICS_DIR + "/photo.jpg")
+
+
 def display_image(filename):
     graphics = PicoGraphics(DISPLAY)
-    WIDTH, HEIGHT = graphics.get_bounds()
-    jpeg = jpegdec.JPEG(graphics)
     gc.collect()
 
     graphics.set_pen(1)
     graphics.clear()
 
-    jpeg.open_file(filename)
-    jpeg.decode()
+    if filename.endswith(".png"):
+        # Already dithered to the panel palette by the upload page:
+        # map each pixel to its palette colour without dithering again.
+        png = pngdec.PNG(graphics)
+        png.open_file(filename)
+        png.decode(0, 0, mode=pngdec.PNG_POSTERISE)
+    else:
+        jpeg = jpegdec.JPEG(graphics)
+        jpeg.open_file(filename)
+        jpeg.decode()
 
     graphics.update()
+
+
+def current_photo():
+    for path in PHOTO_PATHS:
+        try:
+            os.stat(path)
+            return path
+        except OSError:
+            pass
+    return None
 
 
 @app.route("/")
 async def index(request):
     path = f"/html/index.html"
     return send_file(path)
+
+
+@app.route("/eink.js")
+async def eink_js(request):
+    return send_file("/html/eink.js")
+
+
+@app.route("/info")
+async def info(request):
+    return {"png": pngdec is not None}
+
+
+@app.route("/photo")
+async def photo(request):
+    path = current_photo()
+    if path is None:
+        return "No photo yet", 404
+    return send_file(path, max_age=0)
 
 
 @app.route("/static/<path:path>")
@@ -63,13 +106,12 @@ async def upload(request):
 
     # ensure the pics directory exists
     try:
-        os.mkdir("/sd/pics")
+        os.mkdir(PICS_DIR)
         print("Created pics directory")
     except OSError:
         print("Pics directory already exists")
 
-    temp_path = "/sd/pics/temp.jpg"
-    final_path = "/sd/pics/photo.jpg"
+    temp_path = PICS_DIR + "/upload.tmp"
 
     try:
         # Write to a temporary file first
@@ -133,14 +175,21 @@ async def upload(request):
             
             print(f"Completed writing {total_written} bytes")
 
+        with open(temp_path, "rb") as f:
+            is_png = f.read(8) == b"\x89PNG\r\n\x1a\n"
+        if is_png and pngdec is None:
+            raise ValueError("this firmware has no pngdec, upload a JPEG")
+        final_path = PHOTO_PATHS[0] if is_png else PHOTO_PATHS[1]
+
         # If we got here without errors, the upload was successful
         print("Upload successful, replacing old file")
-        # Now we can safely remove the old file and rename the new one
-        try:
-            os.remove(final_path)
-            print("Removed old file")
-        except OSError:
-            print("No old file to remove")
+        # Now we can safely remove the old files and rename the new one
+        for old_path in PHOTO_PATHS:
+            try:
+                os.remove(old_path)
+                print("Removed old file", old_path)
+            except OSError:
+                pass
 
         os.rename(temp_path, final_path)
         print("Renamed temporary file to final file")

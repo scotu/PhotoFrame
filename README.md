@@ -23,11 +23,15 @@ Running main.py will start the webapp.
 
 - webserver initiates serving an index showing the current photo
 - upload endpoint lets you upload a photo, and it displays the photo on the inkyframe after upload. 
-- the upload page re-encodes the photo in the browser before sending it: it is scaled and center-cropped to the display's 800x480 and saved as a baseline (non-progressive) JPEG. jpegdec can't decode progressive JPEGs (cfr: https://github.com/pimoroni/pimoroni-pico/blob/main/micropython/modules/picographics/README.md#jpeg-files), and full-size phone photos exceed the 1MB upload limit. Uploads without JavaScript skip this step.
+- the upload page scales and center-crops the photo to the display's 800x480 in the browser, and previews it as the panel will show it, using the panel's measured colours. Photo adjustments (brightness, contrast, saturation, auto levels, with Natural and Vivid presets) are applied before sending. Uploads without JavaScript skip all of this.
+- two ways to dither the photo to the panel's 7 colours:
+    - **Smooth** (default): the browser dithers with Floyd–Steinberg against the panel's measured colours, after mapping colours the panel can't reproduce into its gamut, and sends a 4-bit indexed PNG. The frame draws it as is with pngdec (`PNG_POSTERISE`). Needs firmware with pngdec; the page checks `/info` and falls back otherwise.
+    - **Frame's built-in**: the browser sends a baseline JPEG (jpegdec can't decode progressive ones, cfr: https://github.com/pimoroni/pimoroni-pico/blob/main/micropython/modules/picographics/README.md#jpeg-files) and PicoGraphics dithers it with a 4x4 ordered pattern. PicoGraphics first reduces every colour to 3 bits per channel, which causes visible bands in gradients.
+- `html/eink.js` holds the image pipeline, including an exact port of PicoGraphics' Inky 7 dithering used for the preview.
 
 ## Next
 
 - update the display in the background, so we can respond from the webserver, even though the screen refresh takes a while
-- add png support? maybe later, most usages would be for jpg
-- optimize the image for eink in js before upload (dithering to the 7-color palette...)
+- check the measured panel colours against this frame (photo of a test chart) and tune `PANEL_PALETTE`
+- let the user choose the crop instead of always centering
 - support multiple photos
