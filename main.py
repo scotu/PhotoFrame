@@ -27,24 +27,20 @@ PHOTO_PATHS = (PICS_DIR + "/photo.png", PICS_DIR + "/photo.jpg")
 
 
 def display_image(filename):
-    graphics = PicoGraphics(DISPLAY)
-    gc.collect()
-
     graphics.set_pen(1)
     graphics.clear()
 
     if filename.endswith(".png"):
         # Already dithered to the panel palette by the upload page:
         # map each pixel to its palette colour without dithering again.
-        png = pngdec.PNG(graphics)
         png.open_file(filename)
         png.decode(0, 0, mode=pngdec.PNG_POSTERISE)
     else:
-        jpeg = jpegdec.JPEG(graphics)
         jpeg.open_file(filename)
         jpeg.decode()
 
     graphics.update()
+    gc.collect()
 
 
 def current_photo():
@@ -251,6 +247,15 @@ sd_spi = machine.SPI(
 )
 sd = sdcard.SDCard(sd_spi, machine.Pin(22))
 uos.mount(sd, "/sd")
+gc.collect()
+
+# Created once and reused for every upload: the PNG decoder alone needs a single
+# ~48KB block, which a fragmented heap can't provide later (recreating it per
+# upload ran out of memory on the second upload). Created after the SD card is
+# mounted because they share SPI0: the other way round, decoding is ~4x slower.
+graphics = PicoGraphics(DISPLAY)
+jpeg = jpegdec.JPEG(graphics)
+png = pngdec.PNG(graphics) if pngdec else None
 gc.collect()
 
 # Diagnostic information for SD card
