@@ -17,12 +17,16 @@ WIFI_PASSWORD = 'your_wifi_password'
 
 Change the value of COUNTRY to your 2 letter country code in WIFI_CONFIG.py (TODO: configure all of this with a file on the sd card?)
 
-Running main.py will start the webapp.
+Copy `*.py`, `html` and `lib` to the board. `lib/microdot.mpy` is `lib-src/microdot.py` precompiled, as compiling it on the board at boot takes nearly all its memory. To rebuild it: `uvx --from mpy-cross mpy-cross -O2 -o lib/microdot.mpy lib-src/microdot.py`. Delete `lib/microdot.py` from the board if it's there, or it's used instead.
+
+Running main.py will start the webapp, at http://photoframe.local (or scan the QR code that button C shows).
 
 ## Current status
 
-- webserver initiates serving an index showing the current photo
-- upload endpoint lets you upload a photo, and it displays the photo on the inkyframe after upload. 
+- the web page lets you upload several photos at once, and show or delete the ones on the frame. They're kept on the SD card in `pics/gallery`.
+- on USB power the frame moves to the next photo at regular intervals, which the page lets you choose. On battery it stays on one.
+- buttons: **A** previous photo, **E** next photo, **C** shows or hides a QR code that opens the web page. The frame can't read buttons or answer web requests while it redraws (about 40 seconds).
+- `mdns.py` answers for `photoframe.local`, as the responder in MicroPython's Pico W firmware doesn't work. Routers that resolve DHCP hostnames may know the frame by e.g. `photoframe.home` too.
 - the upload page scales and center-crops the photo to the display's 800x480 in the browser, and previews it as the panel will show it, using the panel's measured colours. Photo adjustments (brightness, contrast, saturation, auto levels, with Natural and Vivid presets) are applied before sending. Uploads without JavaScript skip all of this.
 - two ways to dither the photo to the panel's 7 colours:
     - **Smooth** (default): the browser dithers with Floyd–Steinberg against the panel's measured colours, after mapping colours the panel can't reproduce into its gamut, and sends a 4-bit indexed PNG. The frame draws it as is with pngdec (`PNG_POSTERISE`). Needs firmware with pngdec; the page checks `/info` and falls back otherwise.
@@ -31,7 +35,7 @@ Running main.py will start the webapp.
 
 ## Next
 
-- update the display in the background, so we can respond from the webserver, even though the screen refresh takes a while
+- answer web requests and buttons during a redraw. `update()` blocks for 40 seconds even after `set_blocking(False)`
+- sleep between photos on battery
 - check the measured panel colours against this frame (photo of a test chart) and tune `PANEL_PALETTE`
 - let the user choose the crop instead of always centering
-- support multiple photos

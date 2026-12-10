@@ -74,7 +74,7 @@
         }
 
         .frame-empty::after {
-            content: "Choose a photo to see how the frame will show it";
+            content: "Choose photos to see how the frame will show them";
             position: absolute;
             inset: clamp(12px, 3vw, 28px);
             display: grid;
@@ -252,8 +252,26 @@
             grid-column: 2;
         }
 
-        .compare {
+        .compare, .photo-actions button {
             padding: 6px 12px;
+            border: 1px solid var(--line);
+            background: transparent;
+            color: var(--ink);
+            font-size: 0.875rem;
+        }
+
+        .picker {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-top: 10px;
+            font-size: 0.9375rem;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .picker button {
+            padding: 4px 12px;
             border: 1px solid var(--line);
             background: transparent;
             color: var(--ink);
@@ -296,21 +314,65 @@
             color: #9c3b2e;
         }
 
-        .current {
-            grid-column: 1;
+        .gallery {
+            grid-column: 1 / -1;
             padding-top: 24px;
             border-top: 1px solid var(--line);
         }
 
-        .current .frame {
-            max-width: 420px;
-            padding: 12px;
+        .gallery-head {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px 20px;
+            align-items: baseline;
+            justify-content: space-between;
         }
 
-        .current p {
+        .gallery p {
             margin: 0;
             color: var(--ink-soft);
+            font-size: 0.875rem;
         }
+
+        select {
+            font: inherit;
+            padding: 4px 8px;
+            border: 1px solid var(--line);
+            border-radius: 6px;
+            background: transparent;
+            color: var(--ink);
+        }
+
+        .photos {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+            gap: 24px 20px;
+            margin: 18px 0 0;
+            padding: 0;
+            list-style: none;
+        }
+
+        .photos .frame {
+            padding: 10px;
+            border-radius: 4px;
+        }
+
+        .photo-actions {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            min-height: 36px;
+            margin-top: 10px;
+        }
+
+        .photo-actions strong {
+            flex: 1;
+            font-size: 0.875rem;
+            font-weight: 600;
+            color: var(--accent);
+        }
+
+        .photo-actions [data-action="delete"] { margin-left: auto; }
 
         [hidden] { display: none !important; }
 
@@ -320,7 +382,6 @@
                 padding-top: 20px;
             }
 
-            .current { grid-column: 1; }
         }
 
         @media (prefers-reduced-motion: no-preference) {
@@ -348,10 +409,17 @@
 
         <!-- Without JavaScript this form still uploads the photo as it is. -->
         <form class="controls" method="post" enctype="multipart/form-data" action="/upload" id="uploadForm">
-            <label class="file-button">
-                <span id="fileLabel">Choose a photo</span>
-                <input type="file" name="file" accept="image/*" id="fileInput">
-            </label>
+            <div>
+                <label class="file-button">
+                    <span id="fileLabel">Choose photos</span>
+                    <input type="file" name="file" accept="image/*" id="fileInput" multiple>
+                </label>
+                <div class="picker" id="picker" hidden>
+                    <button type="button" id="pickPrevious">Previous</button>
+                    <span id="pickPosition"></span>
+                    <button type="button" id="pickNext">Next</button>
+                </div>
+            </div>
 
             <fieldset id="looks" disabled>
                 <legend>Look</legend>
@@ -398,12 +466,22 @@
             </div>
         </form>
 
-        <section class="current" aria-labelledby="currentTitle">
-            <h2 id="currentTitle">On the frame now</h2>
-            <figure class="frame" id="currentFrame" hidden>
-                <canvas id="current" width="800" height="480" aria-label="The photo on the frame now"></canvas>
-            </figure>
-            <p id="currentEmpty">Loading…</p>
+        <section class="gallery" aria-labelledby="galleryTitle">
+            <div class="gallery-head">
+                <h2 id="galleryTitle">Photos on the frame</h2>
+                <label>Change photo
+                    <select id="interval" disabled>
+                        <option value="0">never</option>
+                        <option value="15">every 15 minutes</option>
+                        <option value="60">every hour</option>
+                        <option value="360">every 6 hours</option>
+                        <option value="1440">every day</option>
+                    </select>
+                </label>
+            </div>
+            <p id="galleryNote">Loading…</p>
+            <p class="status error" id="galleryError" role="alert" hidden></p>
+            <ul class="photos" id="photos"></ul>
         </section>
     </main>
 
@@ -424,9 +502,11 @@
         const autoLevels = $('autoLevels');
         const status = $('status');
 
+        let files = [];        // the chosen files
+        let position = 0;      // which of them is in the preview
         let source = null;     // ImageData of the cropped photo
         let showOriginal = false;
-        let lastResult = null; // { indices, adjusted, mode } of the latest preview
+        let lastResult = null; // { indices } of the latest preview
         let renderQueued = false, rendering = false;
 
         for (const c of eink.PANEL_PALETTE) {
@@ -551,7 +631,7 @@
                 const mode = ditherMode();
                 const adjusted = eink.adjust(source.data, settings());
                 const indices = await computeIndices(adjusted, mode);
-                lastResult = { indices, adjusted, mode };
+                lastResult = { indices };
                 draw();
             } finally {
                 rendering = false;
@@ -571,25 +651,46 @@
             draw();
         });
 
-        fileInput.addEventListener('change', async () => {
-            const file = fileInput.files[0];
-            if (!file) return;
-            setStatus('');
+        async function loadFile(file) {
             const url = URL.createObjectURL(file);
             try {
-                source = coverToPanel(await loadImage(url));
-            } catch {
-                source = null;
-                setStatus('This file isn\'t an image the browser can open. Try a JPEG or PNG.', true);
-                return;
+                return coverToPanel(await loadImage(url));
             } finally {
                 URL.revokeObjectURL(url);
             }
-            $('fileLabel').textContent = file.name;
+        }
+
+        async function pick(index) {
+            const file = files[index];
+            position = index;
+            $('picker').hidden = files.length < 2;
+            $('pickPosition').textContent = `${index + 1} of ${files.length}`;
+            let loaded = null;
+            try {
+                loaded = await loadFile(file);
+            } catch { /* not an image */ }
+            if (file !== files[position]) return; // another one was picked meanwhile
+            source = loaded;
+            for (const id of ['looks', 'ditherModes', 'send', 'compare']) $(id).disabled = !source;
+            if (!source) {
+                setStatus(`${file.name} isn't an image the browser can open. Try a JPEG or PNG.`, true);
+                return;
+            }
             $('previewFrame').classList.remove('frame-empty');
-            for (const id of ['looks', 'ditherModes', 'send', 'compare']) $(id).disabled = false;
+            setStatus('');
             await renderPreview();
+        }
+
+        fileInput.addEventListener('change', () => {
+            if (!fileInput.files.length) return;
+            files = [...fileInput.files];
+            $('fileLabel').textContent = files.length === 1 ? files[0].name : `${files.length} photos`;
+            $('send').textContent = files.length === 1 ? 'Send to frame' : `Send ${files.length} photos to frame`;
+            pick(0);
         });
+
+        $('pickPrevious').addEventListener('click', () => pick((position + files.length - 1) % files.length));
+        $('pickNext').addEventListener('click', () => pick((position + 1) % files.length));
 
         // ------------------------------------------------------------------
         // Sending
@@ -599,63 +700,175 @@
             status.classList.toggle('error', isError);
         }
 
+        async function encode(pixels, look, mode) {
+            const adjusted = eink.adjust(pixels, look);
+            if (mode !== 'smooth') return [await toJpeg(adjusted), 'photo.jpg'];
+            const indices = await computeIndices(adjusted, mode);
+            return [await eink.encodeIndexedPng(indices, eink.WIDTH, eink.HEIGHT), 'photo.png'];
+        }
+
         form.addEventListener('submit', async (e) => {
             e.preventDefault();
             if (!source) return;
-            if (rendering || renderQueued || !lastResult || lastResult.mode !== ditherMode()) await renderPreview();
-
-            const { indices, adjusted, mode } = lastResult;
-            const blob = mode === 'smooth'
-                ? await eink.encodeIndexedPng(indices, eink.WIDTH, eink.HEIGHT)
-                : await toJpeg(adjusted);
-            const formData = new FormData();
-            formData.append('file', blob, mode === 'smooth' ? 'photo.png' : 'photo.jpg');
+            // All with the same look, even if it's changed while sending
+            const sending = [...files], look = settings(), mode = ditherMode();
+            const skipped = [];
+            let state = null;
 
             $('send').disabled = true;
-            setStatus('Sending. The frame takes about 30 seconds to redraw…');
+            fileInput.disabled = true;
             try {
-                const response = await fetch('/upload', { method: 'POST', body: formData });
-                if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
-                setStatus('Sent. The frame shows your photo.');
-                loadCurrent();
+                for (const [i, file] of sending.entries()) {
+                    setStatus(sending.length === 1 ? 'Sending…' : `Sending ${i + 1} of ${sending.length}…`);
+                    let pixels;
+                    try {
+                        pixels = (await loadFile(file)).data;
+                    } catch {
+                        skipped.push(file.name);
+                        continue;
+                    }
+                    const formData = new FormData();
+                    formData.append('file', ...await encode(pixels, look, mode));
+                    // Redrawing keeps the frame busy for 40 seconds, so do it once, at the end
+                    state = await request('/upload?json&show=0', { method: 'POST', body: formData });
+                }
+                if (state) state = await request(`/photos/${state.photos.at(-1)}/show`, { method: 'POST' });
+                setStatus(skipped.length
+                    ? `Sent, except ${skipped.join(', ')}: not images the browser can open.`
+                    : 'Sent. The frame takes about 40 seconds to show it.', skipped.length > 0);
             } catch (error) {
                 setStatus(`The frame didn't take the photo: ${error.message}`, true);
             } finally {
                 $('send').disabled = false;
+                fileInput.disabled = false;
+                if (state) showGallery(state);
             }
         });
 
         // ------------------------------------------------------------------
-        // What the frame shows now, simulated with the panel's real colours
+        // The photos on the frame, simulated with the panel's real colours
 
-        async function loadCurrent() {
-            const empty = $('currentEmpty');
-            try {
-                const response = await fetch('/photo', { cache: 'no-store' });
-                if (response.status === 404) { empty.textContent = 'No photo on the frame yet.'; return; }
-                if (!response.ok) throw new Error();
-                const blob = await response.blob();
-                const pixels = await decodeBlob(blob);
-                let indices;
-                if (blob.type === 'image/png') {
-                    // Already dithered: map each pixel back to its palette slot.
-                    indices = new Uint8Array(pixels.length / 4);
-                    for (let i = 0; i < indices.length; i++) {
-                        let best = 0, bestDistance = Infinity;
-                        eink.DEVICE_PALETTE.forEach((c, n) => {
-                            const d = (pixels[i * 4] - c[0]) ** 2 + (pixels[i * 4 + 1] - c[1]) ** 2 + (pixels[i * 4 + 2] - c[2]) ** 2;
-                            if (d < bestDistance) { best = n; bestDistance = d; }
-                        });
-                        indices[i] = best;
-                    }
-                } else {
-                    indices = eink.deviceDither(pixels, eink.WIDTH, eink.HEIGHT);
+        const thumbnails = new Map(); // photo name -> canvas
+        let galleryVersion = 0;
+
+        async function request(url, options) {
+            const response = await fetch(url, options);
+            if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
+            return response.json();
+        }
+
+        async function drawThumbnail(canvas, name) {
+            const response = await fetch(`/photos/${name}`);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const blob = await response.blob();
+            const pixels = await decodeBlob(blob);
+            let indices;
+            if (blob.type === 'image/png') {
+                // Already dithered: map each pixel back to its palette slot.
+                indices = new Uint8Array(pixels.length / 4);
+                for (let i = 0; i < indices.length; i++) {
+                    let best = 0, bestDistance = Infinity;
+                    eink.DEVICE_PALETTE.forEach((c, n) => {
+                        const d = (pixels[i * 4] - c[0]) ** 2 + (pixels[i * 4 + 1] - c[1]) ** 2 + (pixels[i * 4 + 2] - c[2]) ** 2;
+                        if (d < bestDistance) { best = n; bestDistance = d; }
+                    });
+                    indices[i] = best;
                 }
-                $('current').getContext('2d').putImageData(new ImageData(eink.render(indices), eink.WIDTH, eink.HEIGHT), 0, 0);
-                $('currentFrame').hidden = false;
-                empty.hidden = true;
+            } else {
+                indices = eink.deviceDither(pixels, eink.WIDTH, eink.HEIGHT);
+            }
+            canvas.getContext('2d').putImageData(new ImageData(eink.render(indices), eink.WIDTH, eink.HEIGHT), 0, 0);
+        }
+
+        function photoButton(text, action, name, number) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = text;
+            button.dataset.action = action;
+            button.setAttribute('aria-label', `${text} photo ${number}`);
+            button.addEventListener('click', () => act(action, name));
+            return button;
+        }
+
+        async function showGallery(state) {
+            const version = ++galleryVersion;
+            const interval = $('interval');
+            interval.disabled = false;
+            if (![...interval.options].some((o) => Number(o.value) === state.interval)) {
+                interval.add(new Option(`every ${state.interval} minutes`, state.interval));
+            }
+            interval.value = state.interval;
+            $('galleryError').hidden = true;
+            $('galleryNote').textContent = !state.photos.length ? 'No photos on the frame yet.'
+                : state.usb ? 'Buttons on the frame: A for the previous photo, E for the next, C for a QR code to this page.'
+                : 'The frame is on battery, so it stays on one photo. Use its buttons A and E to change it.';
+
+            $('photos').replaceChildren(...state.photos.map((name, i) => {
+                if (!thumbnails.has(name)) {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = eink.WIDTH;
+                    canvas.height = eink.HEIGHT;
+                    canvas.setAttribute('role', 'img');
+                    canvas.setAttribute('aria-label', `Photo ${i + 1}`);
+                    thumbnails.set(name, canvas);
+                }
+                const figure = document.createElement('figure');
+                figure.className = 'frame';
+                figure.append(thumbnails.get(name));
+                const actions = document.createElement('div');
+                actions.className = 'photo-actions';
+                if (name === state.current) {
+                    const label = document.createElement('strong');
+                    label.textContent = 'Showing now';
+                    actions.append(label);
+                } else {
+                    actions.append(photoButton('Show', 'show', name, i + 1));
+                }
+                actions.append(photoButton('Delete', 'delete', name, i + 1));
+                const li = document.createElement('li');
+                li.append(figure, actions);
+                return li;
+            }));
+
+            // One at a time: the frame has little memory to serve several at once
+            for (const name of state.photos) {
+                if (version !== galleryVersion) return; // a newer list is loading them
+                const canvas = thumbnails.get(name);
+                if (canvas.dataset.drawn) continue;
+                try {
+                    await drawThumbnail(canvas, name);
+                    canvas.dataset.drawn = 'true';
+                } catch { /* stays blank, and is tried again next time */ }
+            }
+        }
+
+        async function changeGallery(url, options) {
+            try {
+                showGallery(await request(url, options));
+            } catch (error) {
+                $('galleryError').textContent = `That didn't work: ${error.message}`;
+                $('galleryError').hidden = false;
+            }
+        }
+
+        function act(action, name) {
+            if (action === 'show') return changeGallery(`/photos/${name}/show`, { method: 'POST' });
+            if (confirm('Delete this photo from the frame?')) {
+                return changeGallery(`/photos/${name}`, { method: 'DELETE' });
+            }
+        }
+
+        $('interval').addEventListener('change', (e) => changeGallery('/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ interval: Number(e.target.value) }),
+        }));
+
+        async function loadGallery() {
+            try {
+                showGallery(await request('/photos', { cache: 'no-store' }));
             } catch {
-                empty.textContent = 'Couldn\'t load the photo on the frame.';
+                $('galleryNote').textContent = 'Couldn\'t load the photos on the frame. Reload the page to try again.';
             }
         }
 
@@ -673,8 +886,11 @@
             }
         }
 
-        checkPngSupport();
-        loadCurrent();
+        checkPngSupport().then(loadGallery);
+        // The frame may have moved on to another photo meanwhile
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && !fileInput.disabled) loadGallery();
+        });
     </script>
 </body>
 
