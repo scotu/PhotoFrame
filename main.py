@@ -2,11 +2,13 @@ import gc
 import machine
 import sdcard
 import os
+import time
 import uos
+import network
 from microdot import Microdot, send_file, Request, redirect
 from network import WLAN
-from inky_helper import network_connect
-from WIFI_CONFIG import SSID, PSK
+from inky_helper import network_connect, led_warn
+from WIFI_CONFIG import SSID, PSK, COUNTRY
 import jpegdec
 from picographics import PicoGraphics, DISPLAY_INKY_FRAME_7 as DISPLAY  # 7.3"
 
@@ -217,7 +219,25 @@ async def upload(request):
         return "Upload failed: " + str(e), 500
 
 
-network_connect(SSID, PSK)
+def connect_wifi(attempts=5):
+    network.country(COUNTRY)  # unlocks the right Wi-Fi channels, e.g. 12-13 in Europe
+    wlan = WLAN(network.STA_IF)
+    for attempt in range(1, attempts + 1):
+        # gives up after 10 seconds, or as soon as the link fails
+        network_connect(SSID, PSK)
+        for _ in range(10):
+            if wlan.isconnected() or wlan.status() < 0:
+                break
+            time.sleep(1)
+        if wlan.isconnected():
+            led_warn.off()  # a failed attempt switched it on
+            return
+        print("Wi-Fi attempt", attempt, "failed, status", wlan.status())
+        wlan.disconnect()
+        time.sleep(2)
+
+
+connect_wifi()
 
 print(WLAN().ifconfig())
 
