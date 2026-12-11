@@ -4,15 +4,12 @@ import gc
 import machine
 import os
 import time
-import network
 from microdot import Microdot, send_file, Request, redirect
-from network import WLAN
 import inky_frame
-from inky_helper import network_connect, led_warn
-from WIFI_CONFIG import SSID, PSK, COUNTRY
 import qrcode
 from gallery import Gallery
 import mdns
+import wifi
 
 
 app = Microdot()
@@ -67,10 +64,13 @@ class Screen:
             await asyncio.sleep(1)  # let pending web responses go out first
             self._wanted.clear()
             try:
-                if self.showing_qr:
-                    draw_qr()
-                else:
+                if not self.showing_qr:
                     draw_photo(photos.current)
+                elif wifi.setup_mode:
+                    draw_setup()
+                else:
+                    draw_qr()
+                wifi.note_setup_on_screen(self.showing_qr and wifi.setup_mode)
             except Exception as e:
                 print("Could not draw:", e)
             for button, _ in BUTTONS:
@@ -97,35 +97,54 @@ def draw_photo(name):
     graphics.update()
 
 
-def draw_centered(text, y, scale):
+def draw_code(text, center, top, size):
+    code = qrcode.QRCode()
+    code.set_text(text)
+    modules = code.get_size()[0]
+    module = size // modules
+    left = center - modules * module // 2
+    for x in range(modules):
+        for y in range(modules):
+            if code.get_module(x, y):
+                graphics.rectangle(left + x * module, top + y * module, module, module)
+
+
+def draw_centered(text, y, scale, center=None):
+    if center is None:
+        center = graphics.get_bounds()[0] // 2
     width = graphics.measure_text(text, scale)
-    graphics.text(text, (graphics.get_bounds()[0] - width) // 2, y, scale=scale)
+    graphics.text(text, center - width // 2, y, scale=scale)
 
 
-def draw_qr():
-    width, height = graphics.get_bounds()
+def blank_page():
     graphics.set_pen(inky_frame.WHITE)
     graphics.clear()
     graphics.set_pen(inky_frame.BLACK)
     graphics.set_font("bitmap8")
 
-    if not WLAN().isconnected():
-        draw_centered("The frame isn't connected to Wi-Fi", height // 2 - 12, 3)
-    else:
-        # The QR code has the IP address, which works on every phone and network;
-        # the name is for people to type and remember.
-        code = qrcode.QRCode()
-        code.set_text(web_address(WLAN().ifconfig()[0]))
-        size = code.get_size()[0]
-        module = 300 // size
-        left, top = (width - size * module) // 2, 40
-        for x in range(size):
-            for y in range(size):
-                if code.get_module(x, y):
-                    graphics.rectangle(left + x * module, top + y * module, module, module)
-        draw_centered("Scan to add photos", 366, 4)
-        draw_centered(web_address(HOSTNAME + ".local"), 412, 3)
 
+def draw_qr():
+    blank_page()
+    # The QR code has the IP address, which works on every phone and network;
+    # the name is for people to type and remember.
+    draw_code(web_address(wifi.ip()), graphics.get_bounds()[0] // 2, 40, 300)
+    draw_centered("Scan to add photos", 366, 4)
+    draw_centered(web_address(HOSTNAME + ".local"), 412, 3)
+    graphics.update()
+
+
+def draw_setup():
+    blank_page()
+    draw_centered("Connect me to your Wi-Fi", 28, 4)
+    left, right = 210, 590
+    draw_code(wifi.join_code(), left, 130, 220)
+    draw_centered("1. Join the frame's own Wi-Fi", 92, 2, left)
+    draw_centered("Network: " + wifi.SETUP_SSID, 372, 2, left)
+    draw_centered("Password: " + wifi.setup_password(), 398, 2, left)
+    draw_code(web_address(wifi.SETUP_IP), right, 130, 220)
+    draw_centered("2. If no page opens, scan this", 92, 2, right)
+    draw_centered(web_address(wifi.SETUP_IP), 372, 2, right)
+    draw_centered("Buttons: C shows or hides this, D leaves Wi-Fi setup", 446, 2)
     graphics.update()
 
 
@@ -168,14 +187,19 @@ async def watch_buttons():
         await asyncio.sleep_ms(50)
 
 
+def toggle_wifi_setup():
+    if not wifi.setup_mode:
+        wifi.force_setup()
+    asyncio.create_task(wifi.restart())
+
+
 # ----------------------------------------------------------------------
 # Web server
 
 
 @app.route("/")
 async def index(request):
-    path = f"/html/index.html"
-    return send_file(path)
+    return send_file("/html/wifi.html" if wifi.setup_mode else "/html/index.html")
 
 
 @app.route("/eink.js")
@@ -186,6 +210,46 @@ async def eink_js(request):
 @app.route("/info")
 async def info(request):
     return {"png": pngdec is not None}
+
+
+@app.errorhandler(404)
+async def not_found(request):
+    if wifi.setup_mode:
+        # phones check for a page like this when joining a network, and open it
+        return redirect(web_address(wifi.SETUP_IP) + "/")
+    return "Not found", 404
+
+
+@app.route("/wifi")
+async def wifi_state(request):
+    if "scan" in request.args:
+        wifi.scan()
+    return wifi.describe()
+
+
+@app.post("/wifi")
+async def choose_wifi(request):
+    body = request.json or {}
+    name, password = body.get("name"), body.get("password")
+    if not isinstance(name, str) or not 1 <= len(name.encode()) <= 32:
+        return "The network name must be 1 to 32 characters long", 400
+    if not isinstance(password, str) or not (password == "" or 8 <= len(password.encode()) <= 63):
+        return "The password must be 8 to 63 characters long, or empty for an open network", 400
+    wifi.choose(name, password)
+    asyncio.create_task(wifi.restart())
+    return {"ok": True}
+
+
+@app.delete("/wifi")
+async def forget_wifi(request):
+    wifi.forget_all()
+    asyncio.create_task(wifi.restart())
+    return {"ok": True}
+
+
+@app.route("/wifi-setup")
+async def wifi_page(request):
+    return send_file("/html/wifi.html")
 
 
 def gallery_state():
@@ -316,25 +380,6 @@ async def upload(request):
 # Startup
 
 
-def connect_wifi(attempts=5):
-    network.country(COUNTRY)  # unlocks the right Wi-Fi channels, e.g. 12-13 in Europe
-    network.hostname(HOSTNAME)  # many routers also resolve it, e.g. as photoframe.home
-    wlan = WLAN(network.STA_IF)
-    for attempt in range(1, attempts + 1):
-        # gives up after 10 seconds, or as soon as the link fails
-        network_connect(SSID, PSK)
-        for _ in range(10):
-            if wlan.isconnected() or wlan.status() < 0:
-                break
-            time.sleep(1)
-        if wlan.isconnected():
-            led_warn.off()  # a failed attempt switched it on
-            return
-        print("Wi-Fi attempt", attempt, "failed, status", wlan.status())
-        wlan.disconnect()
-        time.sleep(2)
-
-
 def adopt_old_photo():
     for path in OLD_PHOTO_PATHS:
         try:
@@ -346,7 +391,7 @@ def adopt_old_photo():
 
 async def answer_mdns():
     try:
-        await mdns.Responder(HOSTNAME, WLAN().ifconfig()[0]).run()
+        await mdns.Responder(HOSTNAME, wifi.ip()).run()
     except Exception as e:  # the web server works without it
         print("No mDNS:", e)
 
@@ -355,14 +400,22 @@ async def main():
     asyncio.create_task(screen.run())
     asyncio.create_task(watch_buttons())
     asyncio.create_task(cycle_photos())
-    if WLAN().isconnected():
+    if wifi.setup_mode:
+        asyncio.create_task(wifi.answer_dns())
+        asyncio.create_task(wifi.leave_setup())
+        if wifi.setup_on_screen():
+            screen.showing_qr = True  # from before a restart: no need to redraw it
+        else:
+            screen.toggle_qr()
+    else:
         asyncio.create_task(answer_mdns())
+        if wifi.setup_on_screen():
+            screen.show(photos.current)
     await app.start_server(port=PORT)
 
 
-connect_wifi()
-
-print(WLAN().ifconfig())
+wifi.start(HOSTNAME)
+print("Wi-Fi setup" if wifi.setup_mode else "Online", wifi.ip())
 
 
 try:
@@ -377,6 +430,7 @@ BUTTONS = (
     (inky_frame.button_a, lambda: screen.step(-1)),
     (inky_frame.button_e, lambda: screen.step(1)),
     (inky_frame.button_c, screen.toggle_qr),
+    (inky_frame.button_d, toggle_wifi_setup),
 )
 
 asyncio.run(main())

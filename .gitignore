@@ -328,3 +328,4 @@ cython_debug/
 ### Project secrets
 # Wi-Fi credentials (see README for the expected variables)
 secrets.py
+wifi.json

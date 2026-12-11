@@ -8,18 +8,26 @@ The ultimate goal is to have a prototype for a DIY eink photo frame, that is off
 
 ## Setup
 
-Make sure you have/add a secrets.py file with the following variables:
+Change the value of COUNTRY to your 2 letter country code in WIFI_CONFIG.py.
+
+Copy `*.py`, `html` and `lib` to the board. `lib/microdot.mpy` is `lib-src/microdot.py` precompiled, as compiling it on the board at boot takes nearly all its memory. To rebuild it: `uvx --from mpy-cross mpy-cross -O2 -o lib/microdot.mpy lib-src/microdot.py`. Delete `lib/microdot.py` from the board if it's there, or it's used instead.
+
+Running main.py will start the webapp, at http://photoframe.local (or scan the QR code that button C shows).
+
+### Wi-Fi
+
+When the frame knows no Wi-Fi network, or can't join any it knows, its screen shows how to set one up: scan a QR code to join the frame's own "PhotoFrame" network, and a page opens to choose a network and type its password. If it does know one, it tries again every 10 minutes.
+
+To change network later, use "Wi-Fi settings" on the web page, or press **D** on the frame (again to leave). The page can also forget every network, e.g. before giving the frame away. The frame remembers up to 5.
+
+Networks are kept in `wifi.json` on the board. Optionally, a `secrets.py` provides the first one:
 
 ```
 WIFI_SSID = 'your_wifi_ssid'
 WIFI_PASSWORD = 'your_wifi_password'
 ```
 
-Change the value of COUNTRY to your 2 letter country code in WIFI_CONFIG.py (TODO: configure all of this with a file on the sd card?)
-
-Copy `*.py`, `html` and `lib` to the board. `lib/microdot.mpy` is `lib-src/microdot.py` precompiled, as compiling it on the board at boot takes nearly all its memory. To rebuild it: `uvx --from mpy-cross mpy-cross -O2 -o lib/microdot.mpy lib-src/microdot.py`. Delete `lib/microdot.py` from the board if it's there, or it's used instead.
-
-Running main.py will start the webapp, at http://photoframe.local (or scan the QR code that button C shows).
+It's only read while there's no `wifi.json`, and deleted from the board when forgetting all networks.
 
 ## Current status
 

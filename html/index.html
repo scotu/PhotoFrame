@@ -36,8 +36,16 @@
             align-items: start;
         }
 
-        h1 {
+        header {
             grid-column: 1 / -1;
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+        }
+
+        header a { color: inherit; }
+
+        h1 {
             margin: 0;
             font-size: 1.5rem;
             font-weight: 650;
@@ -392,7 +400,7 @@
 
 <body>
     <main>
-        <h1>PhotoFrame</h1>
+        <header><h1>PhotoFrame</h1><a href="/wifi-setup">Wi-Fi settings</a></header>
 
         <section aria-label="Preview">
             <figure class="frame frame-empty" id="previewFrame">
@@ -800,7 +808,7 @@
             interval.value = state.interval;
             $('galleryError').hidden = true;
             $('galleryNote').textContent = !state.photos.length ? 'No photos on the frame yet.'
-                : state.usb ? 'Buttons on the frame: A for the previous photo, E for the next, C for a QR code to this page.'
+                : state.usb ? 'Buttons on the frame: A for the previous photo, E for the next, C for a QR code to this page, D to set up Wi-Fi.'
                 : 'The frame is on battery, so it stays on one photo. Use its buttons A and E to change it.';
 
             $('photos').replaceChildren(...state.photos.map((name, i) => {
