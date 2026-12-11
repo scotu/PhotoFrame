@@ -93,7 +93,7 @@
 
             <section id="forgetSection" hidden>
                 <h2>Giving the frame away?</h2>
-                <p class="soft">Forget every Wi-Fi network and password on it. It then shows how to connect it to a new one. Photos stay.</p>
+                <p class="soft">Forget every Wi-Fi network and password on it. Photos stay, and the frame keeps showing them. Press button C on it to see how to connect it to a new one.</p>
                 <button type="button" id="forget">Forget all networks</button>
             </section>
         </div>
@@ -185,8 +185,7 @@
                 await request('POST', '/wifi', { name, password: $('password').value });
                 finish(`Connecting to ${name}`, 'The frame is restarting, which takes up to two minutes. '
                     + `If it works, the frame goes back to its photos: connect your phone to ${name} too, and press button C on the frame for a code that opens its page. `
-                    + (state.known.length ? 'If it doesn\'t, the frame goes back to a network it knows, or shows the setup screen again.'
-                        : 'If it doesn\'t, the frame shows the setup screen again.'));
+                    + 'If it doesn\'t, the frame goes back to a network it knows, or shows the setup screen again.');
             } catch (error) {
                 showError(error.message);
             }
@@ -204,7 +203,7 @@
             }
             try {
                 await request('DELETE', '/wifi');
-                finish('Networks forgotten', 'The frame is restarting. In about two minutes its screen shows how to connect it to a new network.');
+                finish('Networks forgotten', 'The frame is restarting. When you want to connect it to a new network, press button C on it to see how.');
             } catch (error) {
                 $('forget').textContent = `That didn't work: ${error.message}`;
             }

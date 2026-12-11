@@ -16,7 +16,7 @@ Running main.py will start the webapp, at http://photoframe.local (or scan the Q
 
 ### Wi-Fi
 
-When the frame knows no Wi-Fi network, or can't join any it knows, its screen shows how to set one up: scan a QR code to join the frame's own "PhotoFrame" network, and a page opens to choose a network and type its password. If it does know one, it tries again every 10 minutes.
+When the frame knows no Wi-Fi network, or can't join any it knows, it works offline: it shows and cycles its photos, and the buttons work. Press **C** to see how to set up Wi-Fi (shown right away if there are no photos, or if a network just chosen didn't work): scan a QR code to join the frame's own "PhotoFrame" network, and a page opens to choose a network and type its password. If it does know one, it keeps trying in the background, every 10 minutes.
 
 To change network later, use "Wi-Fi settings" on the web page, or press **D** on the frame (again to leave). The page can also forget every network, e.g. before giving the frame away. The frame remembers up to 5.
 

@@ -18,7 +18,7 @@ from WIFI_CONFIG import COUNTRY
 PATH = "/wifi.json"
 SETUP_SSID = "PhotoFrame"
 SETUP_IP = "192.168.4.1"
-SETUP_MINUTES = 10  # between attempts to join the known networks again
+RETRY_MINUTES = 10  # between attempts to join the known networks again
 MAX_NETWORKS = 5
 
 _state = {
@@ -28,6 +28,7 @@ _state = {
     "setup_on_screen": False,
 }
 setup_mode = False
+setup_wanted = False  # someone is setting up, rather than just being out of range
 failed = None  # name of the network that was just chosen but couldn't be joined
 visible = []  # names of the networks around, strongest first
 
@@ -105,13 +106,15 @@ def _join_known():
                     networks[:] = [entry] + [e for e in networks if e[0] != name]
                     _save()
                 return True
-    failed = _state.get("chosen")
+    failed = _state.pop("chosen", None)
+    if failed:
+        _save()
     return False
 
 
 def start(hostname):
     """Get online. If that's not possible or not wanted, start the setup network."""
-    global setup_mode
+    global setup_mode, setup_wanted
     _load()
     network.country(COUNTRY)  # unlocks the right Wi-Fi channels, e.g. 12-13 in Europe
     network.hostname(hostname)  # many routers also resolve it, e.g. as photoframe.home
@@ -121,11 +124,13 @@ def start(hostname):
     if _state["force_setup"]:
         _state["force_setup"] = False
         _save()
+        setup_wanted = True
     elif _join_known():
         led_warn.off()  # a failed attempt switched it on
         return
 
     setup_mode = True
+    setup_wanted = setup_wanted or failed is not None
     _ap.config(ssid=SETUP_SSID, key=_state["setup_password"], security=4)  # WPA2
     _ap.active(True)
 
@@ -202,11 +207,26 @@ async def restart():
 
 
 async def leave_setup():
-    """Try the known networks again, unless someone is setting up."""
-    while _state["networks"]:
-        await asyncio.sleep(SETUP_MINUTES * 60)
-        if not _ap.status("stations"):
-            machine.reset()
+    """Restart once a known network can be joined, unless someone is setting up.
+
+    Tries in the background, so the frame keeps working offline meanwhile.
+    """
+    while True:
+        await asyncio.sleep(RETRY_MINUTES * 60)
+        for name, password in list(_state["networks"]):
+            if _ap.status("stations"):
+                break
+            try:
+                _sta.connect(name, password or None)
+            except OSError as e:
+                print("Wi-Fi:", e)
+            for _ in range(20):
+                await asyncio.sleep(1)
+                if _sta.isconnected():
+                    machine.reset()
+                if _sta.status() < 0:
+                    break
+            _sta.disconnect()
 
 
 def _wait_readable(sock):

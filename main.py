@@ -130,6 +130,7 @@ def draw_qr():
     draw_code(web_address(wifi.ip()), graphics.get_bounds()[0] // 2, 40, 300)
     draw_centered("Scan to add photos", 366, 4)
     draw_centered(web_address(HOSTNAME + ".local"), 412, 3)
+    draw_centered("Buttons: C hides this, D changes Wi-Fi", 450, 2)
     graphics.update()
 
 
@@ -144,7 +145,7 @@ def draw_setup():
     draw_code(web_address(wifi.SETUP_IP), right, 130, 220)
     draw_centered("2. If no page opens, scan this", 92, 2, right)
     draw_centered(web_address(wifi.SETUP_IP), 372, 2, right)
-    draw_centered("Buttons: C shows or hides this, D leaves Wi-Fi setup", 446, 2)
+    draw_centered("Buttons: C shows or hides this, D tries to get back online", 446, 2)
     graphics.update()
 
 
@@ -403,14 +404,16 @@ async def main():
     if wifi.setup_mode:
         asyncio.create_task(wifi.answer_dns())
         asyncio.create_task(wifi.leave_setup())
-        if wifi.setup_on_screen():
-            screen.showing_qr = True  # from before a restart: no need to redraw it
-        else:
-            screen.toggle_qr()
     else:
         asyncio.create_task(answer_mdns())
-        if wifi.setup_on_screen():
-            screen.show(photos.current)
+    # Offline, photos are shown as usual, and button C shows how to set up Wi-Fi
+    show_setup = wifi.setup_mode and (wifi.setup_wanted or not photos.names)
+    if show_setup and wifi.setup_on_screen():
+        screen.showing_qr = True  # from before a restart: no need to redraw it
+    elif show_setup:
+        screen.toggle_qr()
+    elif wifi.setup_on_screen():
+        screen.show(photos.current)
     await app.start_server(port=PORT)
 
 
