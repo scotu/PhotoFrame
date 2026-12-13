@@ -47,3 +47,4 @@ It's only read while there's no `wifi.json`, and deleted from the board when for
 - sleep between photos on battery
 - check the measured panel colours against this frame (photo of a test chart) and tune `PANEL_PALETTE`
 - let the user choose the crop instead of always centering
+- maybe: update the frame's code over Wi-Fi, see [docs/ota-updates.md](docs/ota-updates.md) (a proposal, not scheduled)
