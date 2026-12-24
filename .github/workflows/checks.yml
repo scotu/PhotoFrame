@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: '24.14.0'
           package-manager-cache: false
-      - run: sleep 90
+      - run: sh scripts/check.sh
   gate:
     name: PhotoFrame PR gate
     needs: checks
