@@ -332,7 +332,7 @@ export async function encodeIndexedPng(indices, width, height, palette = DEVICE_
     for (let y = 0; y < height; y++) {
         const row = y * (rowBytes + 1); // first byte of each row: filter type 0
         for (let x = 0; x < width; x++) {
-            raw[row + 1 + (x >> 1)] |= indices[y * width + x] << (x & 1 ? 4 : 0);
+            raw[row + 1 + (x >> 1)] |= indices[y * width + x] << (x & 1 ? 0 : 4);
         }
     }
     const compressed = new Uint8Array(await new Response(
