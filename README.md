@@ -48,3 +48,10 @@ It's only read while there's no `wifi.json`, and deleted from the board when for
 - check the measured panel colours against this frame (photo of a test chart) and tune `PANEL_PALETTE`
 - let the user choose the crop instead of always centering
 - maybe: update the frame's code over Wi-Fi, see [docs/ota-updates.md](docs/ota-updates.md) (a proposal, not scheduled)
+## Offline PR checks
+
+Run `sh scripts/check.sh` from the root with Python 3.12.10 and Node 24.14.0 (the CI pins). No packages, board, credentials or network are needed. Keep scripts and host tools off the Pico. The Python check parses device sources with the project's Python 3.10 syntax floor and exercises gallery recovery using a temporary card. The Node fixture checks palette order and odd-width row packing in an indexed PNG without relying on compressed byte identity.
+
+Host parsing cannot establish MicroPython compatibility. Before adding a blocking mpy-cross check, identify the installed Pimoroni firmware revision, match its bytecode version and architecture, and reproduce the vendored Microdot build. Verify the display and power cycle on hardware before release.
+
+Install pre-commit 4.2.0 and Gitleaks 8.30.1 (`uv tool install pre-commit==4.2.0`, `brew install gitleaks`). Run `pre-commit install` after adopting this configuration across active branches. Commit and merge hooks scan staged changes with redaction and run the offline suite. GitHub Actions repeats the suite for PRs on a standard Linux runner. This status is advisory until configured as a required check.
