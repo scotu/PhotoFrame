@@ -7,7 +7,7 @@ permissions:
 jobs:
   checks:
     name: PhotoFrame offline checks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -25,7 +25,7 @@ jobs:
     name: PhotoFrame PR gate
     needs: checks
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Require completed offline checks
